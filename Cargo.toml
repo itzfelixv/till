@@ -1,0 +1,10 @@
+[package]
+name = "till"
+version = "0.1.0"
+edition = "2024"
+description = "a fast, no-nonsense money tracker for your terminal."
+keywords = ["finance", "budget", "money", "cli", "expenses"]
+categories = ["command-line-utilities", "finance"]
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
