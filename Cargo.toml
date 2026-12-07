@@ -7,4 +7,5 @@ keywords = ["finance", "budget", "money", "cli", "expenses"]
 categories = ["command-line-utilities", "finance"]
 
 [dependencies]
+anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
