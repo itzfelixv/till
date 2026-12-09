@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, Row, params, types::Value};
 
 use crate::db::Database;
@@ -86,8 +86,54 @@ pub(crate) const SELECT_TX_COLS: &str = "id, occurred_on, orig_amount, orig_curr
     base_currency, fx_rate, note, category, recurring_id, created_at, deleted_at";
 
 impl Database {
+    /// Ensure adding `new_base` (optionally replacing `replaced_base`) keeps both positive
+    /// and negative active totals within `i64::MAX` so SQLite `SUM()` can never overflow.
+    fn check_ledger_bounds(
+        &self,
+        new_orig: i64,
+        new_base: i64,
+        replaced_base: Option<i64>,
+    ) -> Result<()> {
+        if new_orig == i64::MIN || new_base == i64::MIN {
+            bail!("amount out of range (exceeds minimum supported value)");
+        }
+
+        let (pos_sum, neg_mag_sum): (i64, i64) = self.conn().query_row(
+            "SELECT COALESCE(SUM(CASE WHEN base_amount > 0 THEN base_amount ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN base_amount < 0 THEN -base_amount ELSE 0 END), 0)
+             FROM active_transactions",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+
+        let mut next_pos: i128 = pos_sum as i128;
+        let mut next_neg: i128 = neg_mag_sum as i128;
+
+        if let Some(old) = replaced_base {
+            if old > 0 {
+                next_pos -= old as i128;
+            } else if old < 0 {
+                next_neg -= -(old as i128);
+            }
+        }
+
+        if new_base > 0 {
+            next_pos += new_base as i128;
+        } else if new_base < 0 {
+            next_neg += -(new_base as i128);
+        }
+
+        let max_i64 = i64::MAX as i128;
+        if next_pos > max_i64 || next_neg > max_i64 {
+            bail!("transaction would overflow ledger total (exceeds maximum 64-bit balance)");
+        }
+
+        Ok(())
+    }
+
     /// Insert a new transaction and return its assigned row ID.
     pub fn insert_transaction(&self, tx: &NewTransaction) -> Result<i64> {
+        self.check_ledger_bounds(tx.orig_amount, tx.base_amount, None)?;
         self.conn().execute(
             "INSERT INTO transactions (
                 occurred_on, orig_amount, orig_currency, base_amount, base_currency,
@@ -183,6 +229,7 @@ impl Database {
             .as_deref()
             .unwrap_or(&existing.base_currency);
         let fx_rate = patch.fx_rate.unwrap_or(existing.fx_rate);
+        self.check_ledger_bounds(orig_amount, base_amount, Some(existing.base_amount))?;
         let note = patch.note.as_deref().unwrap_or(&existing.note);
         let category: Option<&str> = match &patch.category {
             Some(opt) => opt.as_deref(),
@@ -239,6 +286,10 @@ impl Database {
         let Some(id) = target_id else {
             return Ok(None);
         };
+
+        if let Some(tx) = self.get_transaction(id)? {
+            self.check_ledger_bounds(tx.orig_amount, tx.base_amount, None)?;
+        }
 
         self.conn().execute(
             "UPDATE transactions SET deleted_at = NULL WHERE id = ?1",
@@ -422,5 +473,36 @@ mod tests {
         let active = db.list_transactions(&TransactionFilter::default()).unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].id, id1);
+    }
+
+    #[test]
+    fn rejects_transactions_that_would_overflow_i64_balance() {
+        let db = Database::open_in_memory().unwrap();
+
+        // Inserting i64::MAX ($92,233,720,368,547,758.07) succeeds
+        let id1 = db
+            .insert_transaction(&sample_tx(i64::MAX, "tx", None, "2026-12-09", 100))
+            .unwrap();
+        assert_eq!(db.balance().unwrap(), i64::MAX);
+
+        // Adding +0.01 must fail cleanly instead of corrupting `bal`
+        let err = db
+            .insert_transaction(&sample_tx(1, "tx 2", None, "2026-12-09", 101))
+            .unwrap_err();
+        assert!(err.to_string().contains("overflow"));
+        assert_eq!(db.balance().unwrap(), i64::MAX);
+
+        // i64::MIN is rejected so `-base_amount` never overflows SQLite
+        assert!(
+            db.insert_transaction(&sample_tx(i64::MIN, "min", None, "2026-12-09", 102))
+                .is_err()
+        );
+
+        // Soft-delete id1, add +1, then undo_last_delete must be rejected because restoring id1 would overflow
+        db.soft_delete_transaction(id1, 200).unwrap();
+        db.insert_transaction(&sample_tx(1, "small", None, "2026-12-09", 201))
+            .unwrap();
+        assert!(db.undo_last_delete().is_err());
+        assert_eq!(db.balance().unwrap(), 1);
     }
 }

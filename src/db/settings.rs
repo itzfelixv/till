@@ -114,9 +114,9 @@ impl Database {
         }
 
         // 1. Re-base all transactions (including soft-deleted so undo stays in sync).
-        let tx_rows: Vec<(i64, i64, String, i64, f64)> = {
+        let tx_rows: Vec<(i64, i64, String, i64, f64, bool)> = {
             let mut stmt = tx.prepare(
-                "SELECT id, orig_amount, orig_currency, base_amount, fx_rate
+                "SELECT id, orig_amount, orig_currency, base_amount, fx_rate, deleted_at IS NULL
                  FROM transactions",
             )?;
             let rows = stmt.query_map([], |row| {
@@ -126,6 +126,7 @@ impl Database {
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)?,
                     row.get::<_, f64>(4)?,
+                    row.get::<_, bool>(5)?,
                 ))
             })?;
             let mut out = Vec::new();
@@ -142,7 +143,13 @@ impl Database {
                  WHERE id = ?4",
             )?;
 
-            for &(id, orig_amount, ref orig_currency, base_amount, old_fx_rate) in &tx_rows {
+            let mut active_pos: i128 = 0;
+            let mut active_neg: i128 = 0;
+            let max_i64 = i64::MAX as i128;
+
+            for &(id, orig_amount, ref orig_currency, base_amount, old_fx_rate, is_active) in
+                &tx_rows
+            {
                 let (new_base_amount, new_fx_rate) = if orig_currency == new_currency.code {
                     (orig_amount, 1.0)
                 } else {
@@ -154,6 +161,23 @@ impl Database {
                     )?;
                     (converted, old_fx_rate * rate_from_old_to_new)
                 };
+
+                if new_base_amount == i64::MIN {
+                    bail!("converted transaction amount overflows 64-bit integer bounds");
+                }
+                if is_active {
+                    if new_base_amount > 0 {
+                        active_pos += new_base_amount as i128;
+                    } else if new_base_amount < 0 {
+                        active_neg += -(new_base_amount as i128);
+                    }
+                    if active_pos > max_i64 || active_neg > max_i64 {
+                        bail!(
+                            "converting ledger to {} would overflow maximum 64-bit balance",
+                            new_currency.code
+                        );
+                    }
+                }
 
                 update_stmt.execute(params![
                     new_base_amount,
