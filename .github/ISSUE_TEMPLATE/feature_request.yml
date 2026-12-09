@@ -1,0 +1,34 @@
+name: feature request
+description: suggest a new command, flag, or improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        please write this request yourself. ai-generated issue descriptions will be closed.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: problem / use case
+      description: what are you trying to do that till doesn't handle well today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: proposed cli usage
+      description: how would you expect to run it?
+      placeholder: |
+        $ till <command> <args>
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: human_written
+    attributes:
+      label: confirmation
+      options:
+        - label: i wrote this request myself
+          required: true
