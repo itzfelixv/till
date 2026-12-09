@@ -1,8 +1,12 @@
 pub mod add;
 pub mod bal;
+pub mod diff;
 pub mod edit;
 pub mod grep;
 pub mod ls;
 pub mod rm;
 pub mod sc;
+pub mod spark;
+pub mod top;
 pub mod undo;
+pub mod why;

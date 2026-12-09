@@ -41,6 +41,14 @@ pub enum Command {
     Rm(commands::rm::Args),
     /// Undo the most recent delete or add
     Undo(commands::undo::Args),
+    /// Show top spending categories for a period
+    Top(commands::top::Args),
+    /// Compare spending and income against the previous period
+    Diff(commands::diff::Args),
+    /// Render a daily spending or running balance sparkline
+    Spark(commands::spark::Args),
+    /// Explain what drove your spending and balance change
+    Why(commands::why::Args),
 }
 
 /// Shared execution context passed to every command handler.
@@ -109,5 +117,9 @@ pub fn run_with(
         Command::Edit(args) => commands::edit::exec(args, &mut ctx),
         Command::Rm(args) => commands::rm::exec(args, &mut ctx),
         Command::Undo(args) => commands::undo::exec(args, &mut ctx),
+        Command::Top(args) => commands::top::exec(args, &mut ctx),
+        Command::Diff(args) => commands::diff::exec(args, &mut ctx),
+        Command::Spark(args) => commands::spark::exec(args, &mut ctx),
+        Command::Why(args) => commands::why::exec(args, &mut ctx),
     }
 }
