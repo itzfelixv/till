@@ -174,3 +174,44 @@ fn afford_runway_and_forecast_work_together() {
     assert!(fc.contains("Forecast (2026-12-09..2026-12-19, 10d, recurring + variable burn):"));
     assert!(fc.contains("Start: $500.00  ->  End: -$50.00"));
 }
+
+#[test]
+fn recurring_catchup_cap_and_overflow_never_lock_out_user() {
+    let mut h = Harness::new("safety");
+
+    // 1. Adding a daily rule >1000 days in the past fails cleanly and does NOT persist the rule.
+    let err = h
+        .run(&["every", "add", "daily", "-1", "ancient", "--start", "2000-01-01"])
+        .unwrap_err();
+    assert!(err.to_string().contains("safety cap"));
+
+    // Subsequent commands remain completely usable
+    let (ls, _) = h.run(&["every", "ls"]).unwrap();
+    assert!(ls.contains("No recurring rules."));
+    let (bal, _) = h.run(&["bal"]).unwrap();
+    assert_eq!(bal.trim(), "$0.00");
+
+    // 2. Recurring cannot bypass i64 overflow check
+    h.run(&["add", "92233720368547758.07", "max"]).unwrap();
+    let overflow_err = h
+        .run(&["every", "add", "daily", "0.01", "boom"])
+        .unwrap_err();
+    assert!(overflow_err.to_string().contains("overflow"));
+    // Rule was rolled back and bal still works
+    let (ls2, _) = h.run(&["every", "ls"]).unwrap();
+    assert!(ls2.contains("No recurring rules."));
+    let (bal2, _) = h.run(&["bal"]).unwrap();
+    assert_eq!(bal2.trim(), "$92,233,720,368,547,758.07");
+
+    // 3. Even if an existing valid rule later exceeds 1000 days due to clock jump,
+    //    `till` warns on stderr and still lets the user run `bal` and `every rm`.
+    h.run(&["every", "add", "daily", "-1", "sub", "--start", "2026-12-10"])
+        .unwrap();
+    h.today = Date::new(2031, 1, 1).unwrap();
+    let (bal3, err3) = h.run(&["bal"]).unwrap();
+    assert!(err3.contains("Warning: skipped due recurring rules"));
+    assert_eq!(bal3.trim(), "$92,233,720,368,547,758.07");
+
+    let (rm_out, _) = h.run(&["every", "rm", "3"]).unwrap_or_else(|_| h.run(&["every", "rm", "2"]).unwrap());
+    assert!(rm_out.contains("Deleted recurring rule"));
+}

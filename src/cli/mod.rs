@@ -109,14 +109,22 @@ pub fn run_with(
     let db_path = resolve_db_path(cli.db.as_deref())?;
     let mut db = Database::open(&db_path)?;
 
-    let posted = db.materialize_due_recurring(today, now_epoch, fx_client)?;
-    if posted > 0 {
-        let label = if posted == 1 {
-            "transaction"
-        } else {
-            "transactions"
-        };
-        writeln!(err, "Applied {posted} due recurring {label}.")?;
+    match db.materialize_due_recurring(today, now_epoch, fx_client) {
+        Ok(posted) if posted > 0 => {
+            let label = if posted == 1 {
+                "transaction"
+            } else {
+                "transactions"
+            };
+            writeln!(err, "Applied {posted} due recurring {label}.")?;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            writeln!(
+                err,
+                "Warning: skipped due recurring rules: {e}. Run `till every ls` to inspect, pause, or remove them."
+            )?;
+        }
     }
 
     let mut ctx = RunContext {

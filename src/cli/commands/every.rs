@@ -1,12 +1,13 @@
 use anyhow::{Result, bail};
 use clap::{Args as ClapArgs, Subcommand};
+use jiff::civil::Date;
 
 use crate::cli::RunContext;
 use crate::db::recurring::NewRecurringRule;
 use crate::domain::currency::Currency;
 use crate::domain::date::parse_occurred_on;
 use crate::domain::money::{extract_note_and_category, format_minor_units, parse_minor_units};
-use crate::domain::recurrence::Cadence;
+use crate::domain::recurrence::{Cadence, due_occurrences};
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
@@ -73,6 +74,10 @@ pub fn exec(args: Args, ctx: &mut RunContext<'_>) -> Result<()> {
             };
             let minor = parse_minor_units(&amount, rule_cur)?;
             let start_date = parse_occurred_on(start.as_deref(), ctx.today)?;
+            let start_parsed = Date::strptime("%Y-%m-%d", &start_date)?;
+            // Pre-validate catch-up cap before persisting so a bad start date never locks the DB.
+            let _ = due_occurrences(start_parsed, &parsed_cadence, ctx.today)?;
+
             let raw_note = note.join(" ");
             let (cleaned_note, cat) = extract_note_and_category(&raw_note, category.as_deref());
 
@@ -87,9 +92,17 @@ pub fn exec(args: Args, ctx: &mut RunContext<'_>) -> Result<()> {
             })?;
 
             // If start_date <= today, immediately materialize due occurrences so balance reflects it right away.
-            let posted = ctx
+            // If materialization fails (e.g. ledger overflow), remove the rule so it doesn't stay broken.
+            let posted = match ctx
                 .db
-                .materialize_due_recurring(ctx.today, ctx.now_epoch, ctx.fx_client)?;
+                .materialize_due_recurring(ctx.today, ctx.now_epoch, ctx.fx_client)
+            {
+                Ok(n) => n,
+                Err(e) => {
+                    let _ = ctx.db.delete_recurring(id);
+                    return Err(e);
+                }
+            };
 
             let cat_str = cat.as_deref().map(|c| format!(" [{c}]")).unwrap_or_default();
             writeln!(

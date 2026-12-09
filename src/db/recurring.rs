@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use jiff::civil::Date;
 use rusqlite::{Row, params};
 
@@ -50,6 +50,9 @@ fn map_rule(row: &Row<'_>) -> rusqlite::Result<RecurringRule> {
 impl Database {
     /// Insert a new active recurring rule and return its ID.
     pub fn insert_recurring(&self, rule: &NewRecurringRule) -> Result<i64> {
+        if rule.amount == i64::MIN {
+            bail!("amount out of range (exceeds minimum supported value)");
+        }
         self.conn().execute(
             "INSERT INTO recurring (amount, currency, note, category, cadence, next_due_on, active, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
@@ -151,6 +154,36 @@ impl Database {
 
         if plan.is_empty() {
             return Ok(0);
+        }
+
+        // Verify all planned occurrences stay within i64 active ledger bounds before writing.
+        let (pos_sum, neg_mag_sum): (i64, i64) = self.conn().query_row(
+            "SELECT COALESCE(SUM(CASE WHEN base_amount > 0 THEN base_amount ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN base_amount < 0 THEN -base_amount ELSE 0 END), 0)
+             FROM active_transactions",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let mut next_pos: i128 = pos_sum as i128;
+        let mut next_neg: i128 = neg_mag_sum as i128;
+        let max_i64 = i64::MAX as i128;
+
+        for (rule, dates, _, base_amount, _) in &plan {
+            if rule.amount == i64::MIN || *base_amount == i64::MIN {
+                bail!("recurring rule #{} amount exceeds minimum supported value", rule.id);
+            }
+            let count = dates.len() as i128;
+            if *base_amount > 0 {
+                next_pos += (*base_amount as i128) * count;
+            } else if *base_amount < 0 {
+                next_neg += (-(*base_amount as i128)) * count;
+            }
+            if next_pos > max_i64 || next_neg > max_i64 {
+                bail!(
+                    "recurring rule #{} would overflow ledger total (exceeds maximum 64-bit balance)",
+                    rule.id
+                );
+            }
         }
 
         let tx = self.conn_mut().transaction()?;
