@@ -19,24 +19,29 @@ pub fn exec(args: Args, ctx: &mut RunContext<'_>) -> Result<()> {
     let old_cur = ctx.db.base_currency()?;
     let new_cur = Currency::from_code(&args.currency)?;
 
-    let fx = resolve_rate(
-        ctx.db,
-        ctx.fx_client,
-        old_cur,
-        new_cur,
-        args.rate,
-        ctx.now_epoch,
-    )?;
-
-    if fx.source == FxSource::StaleCacheFallback {
-        writeln!(
-            ctx.err,
-            "Warning: offline — using cached {} -> {} rate ({:.6})",
-            old_cur.code, new_cur.code, fx.rate
+    let rate = if old_cur.code == new_cur.code || !ctx.db.has_convertible_records()? {
+        1.0
+    } else {
+        let fx = resolve_rate(
+            ctx.db,
+            ctx.fx_client,
+            old_cur,
+            new_cur,
+            args.rate,
+            ctx.now_epoch,
         )?;
-    }
 
-    let report = ctx.db.switch_base_currency(new_cur, fx.rate)?;
+        if fx.source == FxSource::StaleCacheFallback {
+            writeln!(
+                ctx.err,
+                "Warning: offline — using cached {} -> {} rate ({:.6})",
+                old_cur.code, new_cur.code, fx.rate
+            )?;
+        }
+        fx.rate
+    };
+
+    let report = ctx.db.switch_base_currency(new_cur, rate)?;
 
     if report.old_currency.code == report.new_currency.code {
         writeln!(ctx.out, "Preferred currency set to {}.", new_cur.code)?;

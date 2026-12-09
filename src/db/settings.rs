@@ -60,6 +60,20 @@ impl Database {
         self.set_setting(KEY_FIRST_RUN_HINT_SHOWN, "1")
     }
 
+    /// Returns `true` if there are any transactions (including soft-deleted) or goals to convert.
+    pub fn has_convertible_records(&self) -> Result<bool> {
+        let tx_count: i64 =
+            self.conn()
+                .query_row("SELECT COUNT(*) FROM transactions", [], |row| row.get(0))?;
+        if tx_count > 0 {
+            return Ok(true);
+        }
+        let goal_count: i64 =
+            self.conn()
+                .query_row("SELECT COUNT(*) FROM goals", [], |row| row.get(0))?;
+        Ok(goal_count > 0)
+    }
+
     /// Atomically switch the ledger's preferred base currency and re-base all stored
     /// `transactions` (including soft-deleted rows so `undo` stays consistent) and `goals`.
     ///

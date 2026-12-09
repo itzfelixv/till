@@ -11,7 +11,7 @@ use crate::domain::currency::Currency;
 /// Cache TTL for Frankfurter exchange rates (24 hours).
 pub const FX_CACHE_TTL_SECS: i64 = 86_400;
 
-const FRANKFURTER_LATEST_URL: &str = "https://api.frankfurter.dev/v1/latest";
+const FRANKFURTER_RATES_URL: &str = "https://api.frankfurter.dev/v2/rates";
 
 /// Source of a resolved exchange rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,8 +41,9 @@ pub struct FrankfurterClient {
 }
 
 #[derive(Deserialize)]
-struct FrankfurterResponse {
-    rates: HashMap<String, f64>,
+struct FrankfurterRateEntry {
+    quote: String,
+    rate: f64,
 }
 
 impl Default for FrankfurterClient {
@@ -63,16 +64,19 @@ impl FrankfurterClient {
 
 impl FxClient for FrankfurterClient {
     fn fetch_rates(&self, base: &str) -> Result<HashMap<String, f64>> {
-        let url = format!("{FRANKFURTER_LATEST_URL}?base={base}");
-        let body: FrankfurterResponse = self
+        let url = format!("{FRANKFURTER_RATES_URL}?base={base}");
+        let entries: Vec<FrankfurterRateEntry> = self
             .agent
             .get(&url)
             .call()
             .with_context(|| format!("failed to fetch exchange rates from {url}"))?
             .body_mut()
             .read_json()
-            .context("failed to parse Frankfurter JSON response")?;
-        Ok(body.rates)
+            .context("failed to parse Frankfurter v2 JSON response")?;
+        Ok(entries
+            .into_iter()
+            .map(|e| (e.quote.to_ascii_uppercase(), e.rate))
+            .collect())
     }
 }
 
