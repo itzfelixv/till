@@ -1,10 +1,15 @@
 pub mod add;
+pub mod afford;
 pub mod bal;
 pub mod diff;
 pub mod edit;
+pub mod every;
+pub mod forecast;
+pub mod goal;
 pub mod grep;
 pub mod ls;
 pub mod rm;
+pub mod runway;
 pub mod sc;
 pub mod spark;
 pub mod top;

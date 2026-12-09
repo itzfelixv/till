@@ -49,6 +49,16 @@ pub enum Command {
     Spark(commands::spark::Args),
     /// Explain what drove your spending and balance change
     Why(commands::why::Args),
+    /// Manage recurring transactions (auto-posted when due)
+    Every(commands::every::Args),
+    /// Manage independent savings goals
+    Goal(commands::goal::Args),
+    /// Check if you can afford a purchase given upcoming bills and runway
+    Afford(commands::afford::Args),
+    /// Estimate how many days your current balance will last
+    Runway(commands::runway::Args),
+    /// Forecast future balance with upcoming recurring bills and burn rate
+    Forecast(commands::forecast::Args),
 }
 
 /// Shared execution context passed to every command handler.
@@ -99,6 +109,16 @@ pub fn run_with(
     let db_path = resolve_db_path(cli.db.as_deref())?;
     let mut db = Database::open(&db_path)?;
 
+    let posted = db.materialize_due_recurring(today, now_epoch, fx_client)?;
+    if posted > 0 {
+        let label = if posted == 1 {
+            "transaction"
+        } else {
+            "transactions"
+        };
+        writeln!(err, "Applied {posted} due recurring {label}.")?;
+    }
+
     let mut ctx = RunContext {
         db: &mut db,
         fx_client,
@@ -121,5 +141,10 @@ pub fn run_with(
         Command::Diff(args) => commands::diff::exec(args, &mut ctx),
         Command::Spark(args) => commands::spark::exec(args, &mut ctx),
         Command::Why(args) => commands::why::exec(args, &mut ctx),
+        Command::Every(args) => commands::every::exec(args, &mut ctx),
+        Command::Goal(args) => commands::goal::exec(args, &mut ctx),
+        Command::Afford(args) => commands::afford::exec(args, &mut ctx),
+        Command::Runway(args) => commands::runway::exec(args, &mut ctx),
+        Command::Forecast(args) => commands::forecast::exec(args, &mut ctx),
     }
 }
