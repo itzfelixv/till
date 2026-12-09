@@ -1,3 +1,4 @@
+pub mod fx_cache;
 pub mod settings;
 pub mod transactions;
 
