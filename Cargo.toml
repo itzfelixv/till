@@ -9,3 +9,4 @@ categories = ["command-line-utilities", "finance"]
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
