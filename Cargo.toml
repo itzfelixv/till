@@ -2,6 +2,7 @@
 name = "till"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 description = "a fast, no-nonsense money tracker for your terminal."
 keywords = ["finance", "budget", "money", "cli", "expenses"]
 categories = ["command-line-utilities", "finance"]
