@@ -65,7 +65,7 @@ pub struct TransactionFilter {
     pub limit: Option<usize>,
 }
 
-fn map_transaction(row: &Row<'_>) -> rusqlite::Result<Transaction> {
+pub(crate) fn map_transaction(row: &Row<'_>) -> rusqlite::Result<Transaction> {
     Ok(Transaction {
         id: row.get(0)?,
         occurred_on: row.get(1)?,
@@ -82,7 +82,7 @@ fn map_transaction(row: &Row<'_>) -> rusqlite::Result<Transaction> {
     })
 }
 
-const SELECT_TX_COLS: &str = "id, occurred_on, orig_amount, orig_currency, base_amount,
+pub(crate) const SELECT_TX_COLS: &str = "id, occurred_on, orig_amount, orig_currency, base_amount,
     base_currency, fx_rate, note, category, recurring_id, created_at, deleted_at";
 
 impl Database {
