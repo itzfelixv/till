@@ -50,6 +50,13 @@ pub struct TransactionUpdate {
     pub category: Option<Option<String>>,
 }
 
+/// Indicates whether the most recent ledger mutation was an insert or a soft-delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastActivity {
+    Insert,
+    Delete,
+}
+
 /// Filter criteria for listing active transactions.
 #[derive(Debug, Default, Clone)]
 pub struct TransactionFilter {
@@ -260,6 +267,33 @@ impl Database {
 
         self.soft_delete_transaction(id, deleted_at)?;
         self.get_transaction(id)
+    }
+
+    /// Determine whether the most recent ledger activity was an insert or a soft-delete.
+    pub fn latest_activity(&self) -> Result<Option<LastActivity>> {
+        let last_insert: Option<i64> = self.conn().query_row(
+            "SELECT MAX(created_at) FROM active_transactions",
+            [],
+            |row| row.get(0),
+        )?;
+        let last_delete: Option<i64> = self.conn().query_row(
+            "SELECT MAX(deleted_at) FROM transactions WHERE deleted_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )?;
+
+        Ok(match (last_insert, last_delete) {
+            (None, None) => None,
+            (Some(_), None) => Some(LastActivity::Insert),
+            (None, Some(_)) => Some(LastActivity::Delete),
+            (Some(ins), Some(del)) => {
+                if del >= ins {
+                    Some(LastActivity::Delete)
+                } else {
+                    Some(LastActivity::Insert)
+                }
+            }
+        })
     }
 }
 
