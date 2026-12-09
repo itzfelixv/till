@@ -1,5 +1,7 @@
 pub mod analytics;
 pub mod fx_cache;
+pub mod goals;
+pub mod recurring;
 pub mod settings;
 pub mod transactions;
 

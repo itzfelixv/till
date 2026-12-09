@@ -145,6 +145,21 @@ impl Database {
         }
         Ok(out)
     }
+
+    /// Total non-recurring expenses (`base_amount < 0 AND recurring_id IS NULL`) in `[start, end]`,
+    /// returned as positive minor units so projection burn rates never double-count recurring bills.
+    pub fn variable_spending_total(&self, start: &str, end: &str) -> Result<i64> {
+        let total: i64 = self.conn().query_row(
+            "SELECT COALESCE(SUM(-base_amount), 0)
+             FROM active_transactions
+             WHERE occurred_on >= ?1 AND occurred_on <= ?2
+               AND base_amount < 0
+               AND recurring_id IS NULL",
+            params![start, end],
+            |row| row.get(0),
+        )?;
+        Ok(total)
+    }
 }
 
 #[cfg(test)]
