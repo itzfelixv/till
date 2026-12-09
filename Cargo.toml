@@ -10,4 +10,7 @@ categories = ["command-line-utilities", "finance"]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 directories = "6"
+jiff = "0.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+ureq = { version = "3", features = ["json"] }
